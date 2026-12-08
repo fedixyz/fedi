@@ -100,6 +100,84 @@ describe('saveFile', () => {
         expect(mockSaveDocuments).not.toHaveBeenCalled()
     })
 
+    describe('base64 contents', () => {
+        // "%PDF-1.7\n" followed by bytes that are not valid UTF-8
+        const pdfBytes = '%PDF-1.7\n\xff\xd8\x00\x80'
+        const pdfRequest: SaveFileRequest = {
+            filename: 'statement.pdf',
+            mimeType: 'application/pdf',
+            contents: Buffer.from(pdfBytes, 'latin1').toString('base64'),
+            encoding: 'base64',
+        }
+
+        it('should write base64 contents as binary', async () => {
+            await expect(saveFile(pdfRequest)).resolves.toBe('saved')
+            expect(mockRNFS.writeFile).toHaveBeenCalledWith(
+                `/tmp/mini-app-save-123-i/${pdfRequest.filename}`,
+                pdfRequest.contents,
+                'base64',
+            )
+            expect(mockSaveDocuments).toHaveBeenCalledWith(
+                expect.objectContaining({ mimeType: 'application/pdf' }),
+            )
+        })
+
+        it('should write UTF-8 when the encoding is given explicitly', async () => {
+            await expect(
+                saveFile({ ...request, encoding: 'utf8' }),
+            ).resolves.toBe('saved')
+            expect(mockRNFS.writeFile).toHaveBeenCalledWith(
+                expect.any(String),
+                request.contents,
+                'utf8',
+            )
+        })
+
+        it.each([
+            ['a data URL prefix', 'data:application/pdf;base64,JVBERg=='],
+            ['a length that is not a multiple of four', 'JVBERg='],
+            ['whitespace', 'JVBE Rg=='],
+            ['URL-safe characters', 'JVBE-g__'],
+            ['padding in the middle', 'JV==JVBE'],
+            ['only padding', '===='],
+        ])('should reject %s before writing', async (_, contents) => {
+            await expect(saveFile({ ...pdfRequest, contents })).rejects.toThrow(
+                i18n.t('errors.save-file-invalid-contents'),
+            )
+            expect(mockRNFS.mkdir).not.toHaveBeenCalled()
+            await expect(saveFile(pdfRequest)).resolves.toBe('saved')
+        })
+
+        it('should reject an unknown encoding before writing', async () => {
+            await expect(
+                saveFile({
+                    ...request,
+                    encoding: 'hex',
+                } as unknown as SaveFileRequest),
+            ).rejects.toThrow(i18n.t('errors.save-file-invalid-contents'))
+            expect(mockRNFS.mkdir).not.toHaveBeenCalled()
+        })
+
+        it('should apply the size limit to the decoded bytes', async () => {
+            const atLimit = Buffer.alloc(MAX_MINI_APP_SAVE_FILE_BYTES).toString(
+                'base64',
+            )
+            // The encoded text is a third longer than the file it decodes to.
+            expect(atLimit.length).toBeGreaterThan(MAX_MINI_APP_SAVE_FILE_BYTES)
+            await expect(
+                saveFile({ ...pdfRequest, contents: atLimit }),
+            ).resolves.toBe('saved')
+
+            const overLimit = Buffer.alloc(
+                MAX_MINI_APP_SAVE_FILE_BYTES + 1,
+            ).toString('base64')
+            await expect(
+                saveFile({ ...pdfRequest, contents: overLimit }),
+            ).rejects.toThrow(i18n.t('errors.save-file-too-large'))
+            expect(mockRNFS.writeFile).toHaveBeenCalledTimes(1)
+        })
+    })
+
     it('should reject empty files before opening the picker', async () => {
         await expect(saveFile({ ...request, contents: '' })).rejects.toThrow(
             i18n.t('errors.save-file-empty'),
