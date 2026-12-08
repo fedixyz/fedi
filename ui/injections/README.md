@@ -52,7 +52,22 @@ const result = await window.fediInternal.saveFile({
 
 The promise resolves to `'saved'` only after the selected destination has been written, or `'cancelled'` when the user closes the picker. Other failures reject the promise. A rejection can occur after writing if the document provider cannot return file metadata. Check the destination before retrying.
 
-Contents must be nonempty and are limited to 10 MiB when UTF-8 encoded. Empty files are rejected before opening the picker because the Android picker reports zero-byte copies as failures. Only one save request may be active at a time. File sharing is a separate behavior and is not provided by this method.
+Native clients with `fediInternal.version >= 6` also save binary files, such as PDFs or images, when `contents` is base64 and `encoding` is `'base64'`:
+
+```ts
+if (window.fediInternal?.version >= 6) {
+    const result = await window.fediInternal.saveFile({
+        filename: 'statement.pdf',
+        mimeType: 'application/pdf',
+        contents: pdfBase64,
+        encoding: 'base64',
+    })
+}
+```
+
+`encoding` defaults to `'utf8'`. Base64 contents must be standard padded base64 with no whitespace and no `data:` prefix, as `btoa()` produces. Check the version first: a host older than version 6 ignores `encoding` and saves the base64 text itself.
+
+Contents must be nonempty and are limited to 10 MiB, measured as UTF-8 bytes for text and as decoded bytes for base64. Empty files are rejected before opening the picker because the Android picker reports zero-byte copies as failures. Only one save request may be active at a time. File sharing is a separate behavior and is not provided by this method.
 
 Use the provider injected by Fedi native. A bundled copy's `version` describes that bundle, not the host's capabilities. Without the native WebView bridge, this provider's `saveFile` rejects with `Error('SaveFileUnavailable')` before sending a message. The web host also rejects save requests sent through its separate `{ event, payload }` iframe protocol; this provider does not implement that transport.
 

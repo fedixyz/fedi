@@ -40,12 +40,19 @@ export type JoinedFederationSummary = {
     iconUrl?: string
 }
 
-export type FediInternalVersion = 5
+export type FediInternalVersion = 6
+
+export type SaveFileEncoding = 'utf8' | 'base64'
 
 export type SaveFileRequest = {
     filename: string
     mimeType: string
     contents: string
+    /**
+     * How `contents` is encoded. Defaults to `'utf8'`. Use `'base64'` for
+     * binary files such as PDFs or images. Supported from version 6.
+     */
+    encoding?: SaveFileEncoding
 }
 
 export type SaveFileResult = 'saved' | 'cancelled'

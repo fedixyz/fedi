@@ -17,7 +17,7 @@ import { InjectionMessageResponseMap, InjectionMessageType } from '../types'
 import { sendInjectorMessage } from '../utils'
 
 class InjectionFediProvider {
-    public version: FediInternalVersion = 5
+    public version: FediInternalVersion = 6
     private lastMessageId = 0
 
     async getSeed(): Promise<{ seed: string }> {

@@ -66,6 +66,32 @@ function exceedsUtf8ByteLimit(value: string, limit: number): boolean {
     return false
 }
 
+function isBase64Character(codeUnit: number): boolean {
+    return (
+        (codeUnit >= 0x41 && codeUnit <= 0x5a) || // A-Z
+        (codeUnit >= 0x61 && codeUnit <= 0x7a) || // a-z
+        (codeUnit >= 0x30 && codeUnit <= 0x39) || // 0-9
+        codeUnit === 0x2b || // +
+        codeUnit === 0x2f // /
+    )
+}
+
+// Returns the decoded size of standard padded base64 (as produced by btoa()
+// and FileReader.readAsDataURL), or null when the value is not valid base64.
+// A loop rather than a regex: contents can be about 14 MB of text.
+function base64DecodedByteLength(value: string): number | null {
+    if (value.length % 4 !== 0) {
+        return null
+    }
+    const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0
+    for (let index = 0; index < value.length - padding; index += 1) {
+        if (!isBase64Character(value.charCodeAt(index))) {
+            return null
+        }
+    }
+    return (value.length / 4) * 3 - padding
+}
+
 export async function saveFile(
     request: SaveFileRequest,
 ): Promise<SaveFileResult> {
@@ -73,6 +99,7 @@ export async function saveFile(
         throw new Error(i18n.t('errors.save-file-invalid-request'))
     }
     const { filename, mimeType, contents } = request
+    const encoding = request.encoding ?? 'utf8'
     if (
         typeof filename !== 'string' ||
         filename.length === 0 ||
@@ -85,14 +112,27 @@ export async function saveFile(
     if (typeof mimeType !== 'string' || mimeType.length === 0) {
         throw new Error(i18n.t('errors.save-file-invalid-mime-type'))
     }
-    if (typeof contents !== 'string') {
+    if (
+        typeof contents !== 'string' ||
+        (encoding !== 'utf8' && encoding !== 'base64')
+    ) {
         throw new Error(i18n.t('errors.save-file-invalid-contents'))
     }
     // Android's document picker treats zero-byte copies as failures.
     if (contents.length === 0) {
         throw new Error(i18n.t('errors.save-file-empty'))
     }
-    if (exceedsUtf8ByteLimit(contents, MAX_MINI_APP_SAVE_FILE_BYTES)) {
+    if (encoding === 'base64') {
+        const decodedBytes = base64DecodedByteLength(contents)
+        if (decodedBytes === null) {
+            throw new Error(i18n.t('errors.save-file-invalid-contents'))
+        }
+        if (decodedBytes > MAX_MINI_APP_SAVE_FILE_BYTES) {
+            throw new Error(i18n.t('errors.save-file-too-large'))
+        }
+    } else if (
+        exceedsUtf8ByteLimit(contents, MAX_MINI_APP_SAVE_FILE_BYTES)
+    ) {
         throw new Error(i18n.t('errors.save-file-too-large'))
     }
     if (saveInProgress) {
@@ -119,7 +159,7 @@ export async function saveFile(
 
     try {
         await RNFS.mkdir(temporaryDirectory)
-        await RNFS.writeFile(temporaryPath, contents, 'utf8')
+        await RNFS.writeFile(temporaryPath, contents, encoding)
         stage = 'picker'
         const [result] = await saveDocuments({
             sourceUris: [sourceUri],
